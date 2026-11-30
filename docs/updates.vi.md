@@ -18,16 +18,16 @@ Lệnh này phải chạy trên máy có tệp khóa. Workflow sẽ từ chối 
 
 ## Phát hành phiên bản mới
 
-1. Sửa cùng một số phiên bản trong `package.json`, `package-lock.json`, `src-tauri/Cargo.toml` và `src-tauri/tauri.conf.json`, theo SemVer, ví dụ `0.2.1`.
+1. Sửa cùng một số phiên bản trong `package.json`, `package-lock.json`, `src-tauri/Cargo.toml` và `src-tauri/tauri.conf.json`, theo SemVer, ví dụ `0.2.2`.
 2. Chạy `npm test`, `npm run build`, `cargo check --locked` trong `src-tauri`, rồi commit và đẩy lên `main`.
 3. Tạo tag khớp chính xác với phiên bản ứng dụng và đẩy tag:
 
    ```sh
-   git tag v0.2.1
+   git tag v0.2.2
    git push origin main
-   git push origin v0.2.1
+   git push origin v0.2.2
    ```
 
-GitHub Actions tạo DMG cho Mac Apple Silicon, EXE/MSI cho Windows x64, hai gói cập nhật có chữ ký và `latest.json`, sau đó xuất bản GitHub Release. Kiểm tra trạng thái workflow và tải thử bản cài từ trang Releases. Với bản thử nghiệm, dùng phiên bản/tag có hậu tố giống nhau, ví dụ `0.2.1-rc.1` và `v0.2.1-rc.1`; bản này sẽ là prerelease.
+GitHub Actions tạo DMG cho Mac Apple Silicon, EXE/MSI cho Windows x64, hai gói cập nhật có chữ ký và `latest.json`, sau đó xuất bản GitHub Release. Kiểm tra trạng thái workflow và tải thử bản cài từ trang Releases. Với bản thử nghiệm, dùng phiên bản/tag có hậu tố giống nhau, ví dụ `0.2.2-rc.1` và `v0.2.2-rc.1`; bản này sẽ là prerelease.
 
 **Chuyển tiếp từ v0.1.0:** Bản cũ chưa có chức năng cập nhật, nên người dùng cần cài thủ công v0.2.0 một lần. Từ đó, các bản ổn định mới hơn có thể được cài ngay trong ứng dụng.

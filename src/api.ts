@@ -20,6 +20,8 @@ function readMock(): MockState {
     const stored = localStorage.getItem(mockKey);
     const state = stored ? JSON.parse(stored) as MockState : freshMock();
     state.settings.testMode ??= false;
+    state.settings.notificationMode ??= defaultSettings.notificationMode;
+    state.settings.notificationSeconds ??= defaultSettings.notificationSeconds;
     if (!['travel', 'classic', 'amply', 'drum'].includes(state.settings.timerStyle)) state.settings.timerStyle = 'travel';
     const legacySize = (state.settings as Settings & { timerSizePercent?: number }).timerSizePercent;
     state.settings.travelSizePercent ??= legacySize ?? defaultSettings.travelSizePercent;
@@ -169,6 +171,7 @@ export const api = {
   setTrayLanguage: (language: 'en' | 'vi'): Promise<void> => native ? invoke('set_tray_language', { language }) : Promise.resolve(),
   setTitleBarColor: (background: string, foreground: string): Promise<void> => native
     ? invoke('set_title_bar_color', { background, foreground }) : Promise.resolve(),
+  previewNotification: (): Promise<void> => native ? invoke('preview_notification') : Promise.resolve(),
   bootstrap: (): Promise<Bootstrap> => {
     const systemLanguage = effectiveLanguage('');
     return native ? invoke('bootstrap', { systemLanguage }) : Promise.resolve(mockBootstrap(systemLanguage));

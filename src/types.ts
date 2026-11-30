@@ -28,6 +28,8 @@ export interface Settings {
   language: Language | '';
   theme: Theme;
   soundEnabled: boolean;
+  notificationMode: 'timed' | 'manual';
+  notificationSeconds: number;
   testMode: boolean;
   timerStyle: TimerStyle;
   travelSizePercent: number;
@@ -65,6 +67,8 @@ export const defaultSettings: Settings = {
   language: '',
   theme: 'system',
   soundEnabled: true,
+  notificationMode: 'timed',
+  notificationSeconds: 10,
   testMode: false,
   timerStyle: 'travel',
   travelSizePercent: 100,

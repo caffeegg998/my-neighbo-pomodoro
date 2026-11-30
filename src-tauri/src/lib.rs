@@ -24,6 +24,10 @@ struct Settings {
     language: String,
     theme: String,
     sound_enabled: bool,
+    #[serde(default = "default_notification_mode")]
+    notification_mode: String,
+    #[serde(default = "default_notification_seconds")]
+    notification_seconds: u32,
     #[serde(default)]
     test_mode: bool,
     #[serde(default = "default_timer_style")]
@@ -52,6 +56,14 @@ fn default_timer_style() -> String {
     "travel".into()
 }
 
+fn default_notification_mode() -> String {
+    "timed".into()
+}
+
+fn default_notification_seconds() -> u32 {
+    10
+}
+
 fn default_timer_size_percent() -> u32 {
     100
 }
@@ -77,6 +89,8 @@ impl Default for Settings {
             language: String::new(),
             theme: "system".into(),
             sound_enabled: true,
+            notification_mode: default_notification_mode(),
+            notification_seconds: default_notification_seconds(),
             test_mode: false,
             timer_style: default_timer_style(),
             travel_size_percent: default_timer_size_percent(),
@@ -502,6 +516,8 @@ fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Setti
         || !(2..=12).contains(&settings.long_break_every)
         || !matches!(settings.language.as_str(), "" | "en" | "vi")
         || !matches!(settings.theme.as_str(), "system" | "light" | "dark")
+        || !matches!(settings.notification_mode.as_str(), "timed" | "manual")
+        || !(1..=3600).contains(&settings.notification_seconds)
         || !matches!(
             settings.timer_style.as_str(),
             "travel" | "classic" | "amply" | "drum"
@@ -806,29 +822,34 @@ fn finish_active_session(app: &AppHandle, simulated: bool) -> Result<TimerSnapsh
     let state = app.state::<AppState>();
     let mut inner = lock(&state)?;
     let (snapshot, phase) = complete_session(&mut inner, simulated)?;
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     let effective_language = inner.effective_language.clone();
     #[cfg(target_os = "windows")]
     let sound_enabled = inner.settings.sound_enabled;
+    #[cfg(target_os = "windows")]
+    let notification_mode = inner.settings.notification_mode.clone();
+    #[cfg(target_os = "windows")]
+    let notification_seconds = inner.settings.notification_seconds;
+    #[cfg(target_os = "windows")]
+    let notification_theme = inner.settings.theme.clone();
     drop(inner);
     set_tray(app, true);
     emit_timer(app, &snapshot);
     let _ = app.emit("session-completed", phase);
+    #[cfg(any(target_os = "macos", windows))]
+    let (title, body) = if effective_language == "vi" {
+        ("Phiên đã hoàn thành", "Bắt đầu phiên tiếp theo khi bạn sẵn sàng.")
+    } else {
+        ("Session complete", "Start the next session when you are ready.")
+    };
     #[cfg(target_os = "macos")]
     {
         use tauri_plugin_notification::NotificationExt;
-        let (title, body) = if effective_language == "vi" {
-            (
-                "Phiên đã hoàn thành",
-                "Bắt đầu phiên tiếp theo khi bạn sẵn sàng.",
-            )
-        } else {
-            (
-                "Session complete",
-                "Start the next session when you are ready.",
-            )
-        };
         let _ = app.notification().builder().title(title).body(body).show();
+    }
+    #[cfg(target_os = "windows")]
+    if let Err(error) = show_windows_notification(app, title, body, &notification_mode, notification_seconds, &notification_theme) {
+        eprintln!("Could not show session notification: {error}");
     }
     #[cfg(target_os = "windows")]
     if sound_enabled {
@@ -837,6 +858,61 @@ fn finish_active_session(app: &AppHandle, simulated: bool) -> Result<TimerSnapsh
         }
     }
     Ok(snapshot)
+}
+
+#[cfg(windows)]
+fn show_windows_notification(app: &AppHandle, title: &str, body: &str, mode: &str, seconds: u32, theme: &str) -> Result<(), String> {
+    let Some(window) = app.get_webview_window("notification") else {
+        use tauri_plugin_notification::NotificationExt;
+        return app.notification().builder().title(title).body(body).show().map_err(|error| error.to_string());
+    };
+    if let Some(monitor) = app.get_webview_window("main")
+        .and_then(|main| main.current_monitor().ok().flatten())
+        .or_else(|| window.primary_monitor().ok().flatten())
+    {
+        if let Ok(size) = window.outer_size() {
+            let area = monitor.work_area();
+            let x = area.position.x + area.size.width as i32 - size.width as i32 - 18;
+            let y = area.position.y + area.size.height as i32 - size.height as i32 - 18;
+            let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+    }
+    app.emit_to("notification", "notification-show", serde_json::json!({
+        "title": title, "body": body, "mode": mode, "seconds": seconds, "theme": theme,
+    })).map_err(|error| error.to_string())?;
+    window.show().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn preview_notification(app: AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let state = app.state::<AppState>();
+        let inner = lock(&state)?;
+        let settings = inner.settings.clone();
+        let language = inner.effective_language.clone();
+        drop(inner);
+        let (title, body) = if language == "vi" {
+            ("Thông báo thử", "Thông báo hoàn thành phiên sẽ hiện ở đây.")
+        } else {
+            ("Test notification", "Session completion alerts will appear here.")
+        };
+        return show_windows_notification(&app, title, body, &settings.notification_mode, settings.notification_seconds, &settings.theme);
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+    Ok(())
+}
+
+#[tauri::command]
+fn dismiss_notification(app: AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    if let Some(window) = app.get_webview_window("notification") {
+        window.hide().map_err(|error| error.to_string())?;
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+    Ok(())
 }
 
 fn check_timer(app: &AppHandle) {
@@ -899,6 +975,25 @@ pub fn run() {
                 AppState::new(&dir.join("pomodoro-vibe.sqlite")).map_err(std::io::Error::other)?;
             app.manage(state);
 
+            #[cfg(windows)]
+            if let Err(error) = tauri::WebviewWindowBuilder::new(
+                app,
+                "notification",
+                tauri::WebviewUrl::App("index.html?notification=1".into()),
+            )
+            .title("My Neighbor Pomodoro")
+            .inner_size(380.0, 120.0)
+            .visible(false)
+            .always_on_top(true)
+            .transparent(true)
+            .decorations(false)
+            .resizable(false)
+            .skip_taskbar(true)
+            .focused(false)
+            .build() {
+                eprintln!("Could not create notification window: {error}");
+            }
+
             let show = MenuItem::with_id(app, "show", "Show My Neighbor Pomodoro", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
@@ -944,6 +1039,8 @@ pub fn run() {
             update_task,
             delete_task,
             save_settings,
+            dismiss_notification,
+            preview_notification,
             start_timer,
             pause_timer,
             resume_timer,

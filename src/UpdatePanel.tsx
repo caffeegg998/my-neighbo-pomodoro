@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowClockwise, DownloadSimple } from '@phosphor-icons/react';
+import { ArrowClockwise, CheckCircle, DownloadSimple, WarningCircle } from '@phosphor-icons/react';
 import { getVersion } from '@tauri-apps/api/app';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { check, type Update } from '@tauri-apps/plugin-updater';
@@ -7,7 +7,7 @@ import packageInfo from '../package.json';
 import { strings } from './i18n';
 import type { Language } from './types';
 
-type Status = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'installing' | 'error';
+type Status = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'installing' | 'unavailable' | 'error';
 
 export function UpdatePanel({ language, native, timerActive }: { language: Language; native: boolean; timerActive: boolean }) {
   const t = strings(language);
@@ -44,7 +44,7 @@ export function UpdatePanel({ language, native, timerActive }: { language: Langu
       await updateRef.current?.close();
       updateRef.current = null;
       setAvailable(null);
-      const next = await check();
+      const next = await check({ timeout: 30000 });
       if (unmountedRef.current) {
         await next?.close();
         return;
@@ -53,9 +53,10 @@ export function UpdatePanel({ language, native, timerActive }: { language: Langu
       setAvailable(next);
       setStatus(next ? 'available' : 'current');
     } catch (error) {
-      console.warn('Update check failed:', error);
-      setErrorText(t.updateCheckFailed);
-      setStatus('error');
+      const missingRelease = String(error).includes('Could not fetch a valid release JSON from the remote');
+      if (!missingRelease) console.warn('Update check failed:', error);
+      setErrorText(missingRelease ? t.updateReleaseMissing : t.updateCheckFailed);
+      setStatus(missingRelease ? 'unavailable' : 'error');
     }
   }
 
@@ -80,7 +81,7 @@ export function UpdatePanel({ language, native, timerActive }: { language: Langu
     } catch (error) {
       console.warn('Update installation failed:', error);
       setErrorText(t.updateInstallFailed);
-      setStatus('error');
+      setStatus('available');
     } finally {
       installingRef.current = false;
       if (unmountedRef.current) void updateRef.current?.close();
@@ -93,22 +94,26 @@ export function UpdatePanel({ language, native, timerActive }: { language: Langu
   return <section className="panel settings-panel update-panel">
     <div className="settings-header"><span className="settings-icon"><ArrowClockwise size={21} /></span><div><h2>{t.updates}</h2><p>{t.updatesHint}</p></div></div>
     <div className="update-content">
-      <div className="update-version"><span>{t.currentVersion}</span><strong>v{version}</strong></div>
+      <div className="update-summary"><div className="update-summary-main"><span>{t.currentVersion}</span><strong>v{version}</strong></div>
+        {status === 'current' && <span className="update-status-chip update-status-current" role="status"><CheckCircle size={15} />{t.upToDate}</span>}
+        {status === 'available' && <span className="update-status-chip update-status-new"><DownloadSimple size={15} />{t.newVersionReady}</span>}
+      </div>
       {!native && <p className="update-message">{t.updatesDesktopOnly}</p>}
-      {native && status === 'current' && <p className="update-message" role="status">{t.upToDate}</p>}
       {native && status === 'checking' && <p className="update-message" role="status">{t.checkingUpdates}</p>}
-      {native && status === 'error' && <p className="update-message update-error" role="alert">{errorText}</p>}
+      {native && (status === 'unavailable' || status === 'error') && <div className="update-feedback update-feedback-error" role="alert"><WarningCircle size={18} /><span>{errorText}</span></div>}
+      {native && status === 'available' && errorText && <div className="update-feedback update-feedback-error" role="alert"><WarningCircle size={18} /><span>{errorText}</span></div>}
       {native && available && (status === 'available' || status === 'downloading' || status === 'installing') && <div className="update-available">
-        <strong>{t.updateAvailable.replace('{version}', available.version)}</strong>
+        <div className="update-available-heading"><DownloadSimple size={18} /><strong>{t.updateAvailable.replace('{version}', available.version)}</strong></div>
         {available.body && <p>{available.body}</p>}
         {status === 'downloading' && <div className="update-progress" role="status"><span>{t.downloadingUpdate}{percent === null ? '' : ` · ${percent}%`}</span><div className="update-progress-track"><span style={{ width: `${percent ?? 5}%` }} /></div></div>}
         {status === 'installing' && <p className="update-message" role="status">{t.installingUpdate}</p>}
         {timerActive && status === 'available' && <p className="update-message">{t.finishSessionBeforeUpdate}</p>}
       </div>}
       <div className="update-actions">
-        <button className="control-button update-check-button" type="button" disabled={!native || busy} onClick={() => void checkForUpdate()}><ArrowClockwise size={16} />{t.checkForUpdates}</button>
+        <button className={`${available && status === 'available' ? 'control-button' : 'primary-button'} update-check-button`} type="button" disabled={!native || busy} onClick={() => void checkForUpdate()}><ArrowClockwise className={status === 'checking' ? 'update-spinning' : ''} size={16} />{status === 'checking' ? t.checkingUpdates : t.checkForUpdates}</button>
         {native && available && status === 'available' && <button className="primary-button update-install-button" type="button" disabled={timerActive} onClick={() => void installUpdate()}><DownloadSimple size={16} />{t.installUpdate}</button>}
       </div>
+      <p className="update-source">{t.updateSource}</p>
     </div>
   </section>;
 }

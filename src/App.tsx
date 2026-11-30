@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
-  AirplaneTilt, ArrowCounterClockwise, ChartBar, Check, CheckSquare, Clock, Coffee, GearSix,
+  AirplaneTilt, ArrowCounterClockwise, Bell, ChartBar, Check, CheckSquare, Clock, Coffee, GearSix,
   Moon, Pause, PencilSimple, Play, Plus, SkipForward, Sun, Timer, Trash, X,
 } from '@phosphor-icons/react';
 import { isPermissionGranted, requestPermission } from '@tauri-apps/plugin-notification';
@@ -508,6 +508,11 @@ function App() {
             </div>
           </section>
           <section className="panel settings-panel"><div className="settings-header"><span className="settings-icon"><Moon size={21} /></span><div><h2>{t.appearance}</h2><p>{t.localOnly}</p></div></div><div className="settings-rows"><label className="setting-row"><span>{t.language}</span><select value={draft.language} onChange={(event) => setDraft((old) => ({ ...old, language: event.target.value as Settings['language'] }))}><option value="">{t.followSystem}</option><option value="en">{t.english}</option><option value="vi">{t.vietnamese}</option></select></label><label className="setting-row"><span>{t.theme}</span><select value={draft.theme} onChange={(event) => setDraft((old) => ({ ...old, theme: event.target.value as Settings['theme'] }))}><option value="system">{t.followSystem}</option><option value="light">{t.light}</option><option value="dark">{t.dark}</option></select></label><label className="setting-row"><span>{t.sound}</span><input className="toggle" type="checkbox" checked={draft.soundEnabled} onChange={(event) => setDraft((old) => ({ ...old, soundEnabled: event.target.checked }))} /></label></div></section>
+          {api.isNative && /Win/i.test(navigator.userAgent) && <section className="panel settings-panel"><div className="settings-header"><span className="settings-icon"><Bell size={21} /></span><div><h2>{t.windowsNotifications}</h2><p>{t.windowsNotificationsHint}</p></div></div><div className="settings-rows">
+            <label className="setting-row"><span>{t.notificationDismiss}</span><select value={draft.notificationMode} onChange={(event) => setDraft((old) => ({ ...old, notificationMode: event.target.value as Settings['notificationMode'] }))}><option value="timed">{t.notificationTimed}</option><option value="manual">{t.notificationManual}</option></select></label>
+            {draft.notificationMode === 'timed' && <label className="setting-row"><span>{t.notificationSeconds}</span><span className="number-input"><input type="number" min="1" max="3600" value={draft.notificationSeconds} onChange={(event) => setDraft((old) => ({ ...old, notificationSeconds: Number(event.target.value) }))} required /><span>{t.seconds}</span></span></label>}
+            <div className="notification-preview-row"><button className="control-button" type="button" onClick={() => void api.previewNotification().catch((error) => setToast(String(error) || t.error))}><Bell size={16} />{t.previewNotification}</button><small>{t.previewSavedHint}</small></div>
+          </div></section>}
           <UpdatePanel language={language} native={api.isNative} timerActive={timer.status === 'running' || timer.status === 'paused'} />
           <button className="primary-button save-preferences" type="submit"><Check size={18} />{t.saveSettings}</button></form>
         </>}
