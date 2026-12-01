@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { WidgetWindow } from './WidgetWindow';
-import { defaultSettings } from './types';
+import { defaultSettings, type TimerSnapshot } from './types';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn().mockResolvedValue(() => {}) }));
@@ -12,6 +12,7 @@ vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: vi.fn(), availableM
 
 let moved: ((event: { payload: { x: number; y: number } }) => void) | undefined;
 const startDragging = vi.fn().mockResolvedValue(undefined);
+let timerState: TimerSnapshot;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -26,10 +27,14 @@ beforeEach(() => {
     startDragging,
     onMoved: async (handler: typeof moved) => { moved = handler; return () => {}; },
   } as unknown as ReturnType<typeof getCurrentWindow>);
-  vi.mocked(invoke).mockImplementation(async (command) => command === 'widget_state' ? {
-    settings: defaultSettings,
-    timer: { phase: 'focus', status: 'paused', remainingSeconds: 900, durationSeconds: 1500, deadlineMs: null, taskId: null, focusCycle: 2 },
-  } : undefined);
+  timerState = { phase: 'focus', status: 'paused', remainingSeconds: 900, durationSeconds: 1500, deadlineMs: null, taskId: null, focusCycle: 2 };
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === 'widget_state') return { settings: defaultSettings, timer: timerState };
+    if (command === 'resume_timer' || command === 'start_timer') timerState = { ...timerState, status: 'running', deadlineMs: Date.now() + timerState.remainingSeconds * 1000 };
+    if (command === 'pause_timer') timerState = { ...timerState, status: 'paused', deadlineMs: null };
+    if (command === 'reset_timer') timerState = { ...timerState, status: 'idle', remainingSeconds: 1500, deadlineMs: null, taskId: null };
+    return timerState;
+  });
 });
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -55,4 +60,28 @@ it('drags from the widget body and remembers its new position', async () => {
   expect(startDragging).toHaveBeenCalledOnce();
   act(() => moved?.({ payload: { x: 120, y: 80 } }));
   expect(localStorage.getItem('pomodoro-vibe:widget-position')).toBe('{"x":120,"y":80}');
+});
+
+it('resumes, pauses, and resets the active timer from the widget', async () => {
+  render(<WidgetWindow />);
+  await screen.findByText('15:00');
+  fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy());
+  expect(invoke).toHaveBeenCalledWith('resume_timer', undefined);
+  fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy());
+  expect(invoke).toHaveBeenCalledWith('pause_timer', undefined);
+  fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+  await screen.findByText('25:00');
+  expect(invoke).toHaveBeenCalledWith('reset_timer', { kind: 'focus' });
+});
+
+it('starts an idle focus session from the widget', async () => {
+  timerState = { ...timerState, status: 'idle', remainingSeconds: 1500 };
+  localStorage.setItem('pomodoro-vibe:selected-task', 'task-1');
+  render(<WidgetWindow />);
+  await screen.findByText('25:00');
+  fireEvent.click(screen.getByRole('button', { name: 'Start focus' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy());
+  expect(invoke).toHaveBeenCalledWith('start_timer', { kind: 'focus', taskId: 'task-1' });
 });

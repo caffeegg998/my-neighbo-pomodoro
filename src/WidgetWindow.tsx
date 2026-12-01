@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { PhysicalPosition } from '@tauri-apps/api/dpi';
 import { listen } from '@tauri-apps/api/event';
 import { availableMonitors, getCurrentWindow } from '@tauri-apps/api/window';
-import { ArrowSquareOut, Clock, X } from '@phosphor-icons/react';
+import { ArrowCounterClockwise, ArrowSquareOut, Clock, Pause, Play, X } from '@phosphor-icons/react';
 import { effectiveLanguage, strings } from './i18n';
 import { formatTime, remainingFor, type Settings, type TimerSnapshot } from './types';
 
@@ -13,6 +13,8 @@ const positionKey = 'pomodoro-vibe:widget-position';
 export function WidgetWindow() {
   const [state, setState] = useState<WidgetState | null>(null);
   const [now, setNow] = useState(Date.now());
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState(false);
   const settings = state?.settings;
   const timer = state?.timer;
   const language = effectiveLanguage(settings?.language ?? '');
@@ -89,15 +91,43 @@ export function WidgetWindow() {
     void getCurrentWindow().startDragging();
   };
 
+  const runTimerAction = async (command: string, args?: Record<string, unknown>) => {
+    setBusy(true);
+    setActionError(false);
+    try {
+      const snapshot = await invoke<TimerSnapshot>(command, args);
+      setState((current) => current ? { ...current, timer: snapshot } : current);
+    } catch (error) {
+      console.warn('Could not control widget timer:', error);
+      setActionError(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleTimer = () => {
+    if (!timer || busy) return;
+    if (timer.status === 'running') void runTimerAction('pause_timer');
+    else if (timer.status === 'paused') void runTimerAction('resume_timer');
+    else void runTimerAction('start_timer', {
+      kind: timer.phase,
+      taskId: timer.phase === 'focus' ? localStorage.getItem('pomodoro-vibe:selected-task') || timer.taskId : null,
+    });
+  };
+
+  const playLabel = timer?.status === 'running' ? t.pause : timer?.status === 'paused' ? t.resume : timer?.phase === 'focus' ? t.startFocus : t.startBreak;
+
   return <section className="widget-card" aria-label={t.minimizeToWidget} onMouseDown={drag}>
     <div className="widget-header">
       <span className="widget-phase"><Clock size={15} weight="duotone" />{timer ? t[timer.phase] : t.focus}</span>
       <span className="widget-actions">
+        <button className="widget-timer-action widget-play" type="button" title={playLabel} aria-label={playLabel} disabled={!timer || busy} onClick={toggleTimer}>{timer?.status === 'running' ? <Pause size={15} weight="fill" /> : <Play size={15} weight="fill" />}</button>
+        <button className="widget-timer-action" type="button" title={t.reset} aria-label={t.reset} disabled={!timer || busy} onClick={() => { if (timer) void runTimerAction('reset_timer', { kind: timer.phase }); }}><ArrowCounterClockwise size={15} /></button>
         <button type="button" title={t.openApp} aria-label={t.openApp} onClick={() => void invoke('show_main_window')}><ArrowSquareOut size={15} /></button>
         <button type="button" title={t.hideWidget} aria-label={t.hideWidget} onClick={() => void invoke('hide_widget')}><X size={15} /></button>
       </span>
     </div>
-    <div className="widget-time-row"><strong className="widget-time">{timer ? formatTime(remaining) : '--:--'}</strong><span className="widget-status">{timer?.status === 'running' ? t.running : timer?.status === 'paused' ? t.paused : timer?.status === 'finished' ? t.finished : t.ready}</span></div>
+    <div className="widget-time-row"><strong className="widget-time">{timer ? formatTime(remaining) : '--:--'}</strong><span className="widget-status" role="status" title={actionError ? t.error : undefined}>{actionError ? t.error : timer?.status === 'running' ? t.running : timer?.status === 'paused' ? t.paused : timer?.status === 'finished' ? t.finished : t.ready}</span></div>
     <div className="widget-progress" aria-hidden="true"><span style={{ width: `${progress * 100}%` }} /></div>
     <div className="widget-footer"><span className="widget-dots" aria-label={`${completed}/${total} ${t.cycles}`}>
       {Array.from({ length: total }, (_, index) => <span key={index} className={`widget-dot${index < completed ? ' completed' : ''}${active && index === completed ? ' active' : ''}`} />)}
