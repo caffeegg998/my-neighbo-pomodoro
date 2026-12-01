@@ -3,6 +3,8 @@ export type TimerStatus = 'idle' | 'running' | 'paused' | 'finished';
 export type Language = 'en' | 'vi';
 export type Theme = 'system' | 'light' | 'dark';
 export type TimerStyle = 'travel' | 'classic' | 'amply' | 'drum';
+export type WidgetLayout = 'block' | 'line';
+export type WidgetPreset = 'solid' | 'liquidGlass';
 
 export interface Task {
   id: string;
@@ -28,9 +30,18 @@ export interface Settings {
   language: Language | '';
   theme: Theme;
   soundEnabled: boolean;
+  notificationEnabled: boolean;
+  notificationDelivery: 'system' | 'floating';
   notificationMode: 'timed' | 'manual';
   notificationSeconds: number;
   minimizeBehavior: 'tray' | 'widget';
+  widgetLayout: WidgetLayout;
+  widgetPreset: WidgetPreset;
+  widgetSizePercent: number;
+  widgetBackgroundColor: string;
+  widgetClockColor: string;
+  widgetButtonColor: string;
+  widgetDotColor: string;
   testMode: boolean;
   timerStyle: TimerStyle;
   travelSizePercent: number;
@@ -68,9 +79,18 @@ export const defaultSettings: Settings = {
   language: '',
   theme: 'system',
   soundEnabled: true,
+  notificationEnabled: true,
+  notificationDelivery: 'system',
   notificationMode: 'timed',
   notificationSeconds: 10,
   minimizeBehavior: 'tray',
+  widgetLayout: 'block',
+  widgetPreset: 'solid',
+  widgetSizePercent: 100,
+  widgetBackgroundColor: '',
+  widgetClockColor: '',
+  widgetButtonColor: '',
+  widgetDotColor: '',
   testMode: false,
   timerStyle: 'travel',
   travelSizePercent: 100,

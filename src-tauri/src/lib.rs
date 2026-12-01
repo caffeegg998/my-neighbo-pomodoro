@@ -24,12 +24,30 @@ struct Settings {
     language: String,
     theme: String,
     sound_enabled: bool,
+    #[serde(default = "default_notification_enabled")]
+    notification_enabled: bool,
+    #[serde(default = "default_notification_delivery")]
+    notification_delivery: String,
     #[serde(default = "default_notification_mode")]
     notification_mode: String,
     #[serde(default = "default_notification_seconds")]
     notification_seconds: u32,
     #[serde(default = "default_minimize_behavior")]
     minimize_behavior: String,
+    #[serde(default = "default_widget_layout")]
+    widget_layout: String,
+    #[serde(default = "default_widget_preset")]
+    widget_preset: String,
+    #[serde(default = "default_widget_size_percent")]
+    widget_size_percent: u32,
+    #[serde(default)]
+    widget_background_color: String,
+    #[serde(default)]
+    widget_clock_color: String,
+    #[serde(default)]
+    widget_button_color: String,
+    #[serde(default)]
+    widget_dot_color: String,
     #[serde(default)]
     test_mode: bool,
     #[serde(default = "default_timer_style")]
@@ -62,12 +80,44 @@ fn default_notification_mode() -> String {
     "timed".into()
 }
 
+fn default_notification_enabled() -> bool {
+    true
+}
+
+fn default_notification_delivery() -> String {
+    if cfg!(target_os = "macos") {
+        "system"
+    } else {
+        "floating"
+    }
+    .into()
+}
+
 fn default_notification_seconds() -> u32 {
     10
 }
 
 fn default_minimize_behavior() -> String {
     "tray".into()
+}
+
+fn default_widget_layout() -> String {
+    "block".into()
+}
+
+fn default_widget_preset() -> String {
+    "solid".into()
+}
+
+fn default_widget_size_percent() -> u32 {
+    100
+}
+
+fn valid_widget_color(color: &str) -> bool {
+    color.is_empty()
+        || (color.len() == 7
+            && color.starts_with('#')
+            && color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit))
 }
 
 fn default_timer_size_percent() -> u32 {
@@ -95,9 +145,18 @@ impl Default for Settings {
             language: String::new(),
             theme: "system".into(),
             sound_enabled: true,
+            notification_enabled: default_notification_enabled(),
+            notification_delivery: default_notification_delivery(),
             notification_mode: default_notification_mode(),
             notification_seconds: default_notification_seconds(),
             minimize_behavior: default_minimize_behavior(),
+            widget_layout: default_widget_layout(),
+            widget_preset: default_widget_preset(),
+            widget_size_percent: default_widget_size_percent(),
+            widget_background_color: String::new(),
+            widget_clock_color: String::new(),
+            widget_button_color: String::new(),
+            widget_dot_color: String::new(),
             test_mode: false,
             timer_style: default_timer_style(),
             travel_size_percent: default_timer_size_percent(),
@@ -543,9 +602,20 @@ fn save_settings(
         || !(2..=12).contains(&settings.long_break_every)
         || !matches!(settings.language.as_str(), "" | "en" | "vi")
         || !matches!(settings.theme.as_str(), "system" | "light" | "dark")
+        || !matches!(
+            settings.notification_delivery.as_str(),
+            "system" | "floating"
+        )
         || !matches!(settings.notification_mode.as_str(), "timed" | "manual")
         || !(1..=3600).contains(&settings.notification_seconds)
         || !matches!(settings.minimize_behavior.as_str(), "tray" | "widget")
+        || !matches!(settings.widget_layout.as_str(), "block" | "line")
+        || !matches!(settings.widget_preset.as_str(), "solid" | "liquidGlass")
+        || !(70..=160).contains(&settings.widget_size_percent)
+        || !valid_widget_color(&settings.widget_background_color)
+        || !valid_widget_color(&settings.widget_clock_color)
+        || !valid_widget_color(&settings.widget_button_color)
+        || !valid_widget_color(&settings.widget_dot_color)
         || !matches!(
             settings.timer_style.as_str(),
             "travel" | "classic" | "amply" | "drum"
@@ -579,6 +649,18 @@ fn save_settings(
     inner.settings = settings.clone();
     let timer = inner.timer.clone();
     drop(inner);
+    #[cfg(target_os = "macos")]
+    if let Some(widget) = app.get_webview_window("widget") {
+        if let Err(error) = configure_widget_effect(&widget, &settings) {
+            eprintln!("Could not update widget glass effect: {error}");
+        }
+    }
+    #[cfg(any(target_os = "macos", windows))]
+    if !settings.notification_enabled
+        || (cfg!(target_os = "macos") && settings.notification_delivery == "system")
+    {
+        let _ = dismiss_notification(app.clone());
+    }
     let _ = app.emit("settings-state", &settings);
     emit_timer(&app, &timer);
     Ok(settings)
@@ -858,29 +940,26 @@ fn finish_active_session(app: &AppHandle, simulated: bool) -> Result<TimerSnapsh
     let effective_language = inner.effective_language.clone();
     #[cfg(target_os = "windows")]
     let sound_enabled = inner.settings.sound_enabled;
-    #[cfg(target_os = "windows")]
-    let notification_mode = inner.settings.notification_mode.clone();
-    #[cfg(target_os = "windows")]
-    let notification_seconds = inner.settings.notification_seconds;
-    #[cfg(target_os = "windows")]
-    let notification_theme = inner.settings.theme.clone();
+    #[cfg(any(target_os = "macos", windows))]
+    let notification_settings = inner.settings.clone();
     drop(inner);
     set_tray(app, true);
     emit_timer(app, &snapshot);
     let _ = app.emit("session-completed", phase);
     #[cfg(any(target_os = "macos", windows))]
     let (title, body) = if effective_language == "vi" {
-        ("Phiên đã hoàn thành", "Bắt đầu phiên tiếp theo khi bạn sẵn sàng.")
+        (
+            "Phiên đã hoàn thành",
+            "Bắt đầu phiên tiếp theo khi bạn sẵn sàng.",
+        )
     } else {
-        ("Session complete", "Start the next session when you are ready.")
+        (
+            "Session complete",
+            "Start the next session when you are ready.",
+        )
     };
-    #[cfg(target_os = "macos")]
-    {
-        use tauri_plugin_notification::NotificationExt;
-        let _ = app.notification().builder().title(title).body(body).show();
-    }
-    #[cfg(target_os = "windows")]
-    if let Err(error) = show_windows_notification(app, title, body, &notification_mode, notification_seconds, &notification_theme) {
+    #[cfg(any(target_os = "macos", windows))]
+    if let Err(error) = show_session_notification(app, title, body, &notification_settings) {
         eprintln!("Could not show session notification: {error}");
     }
     #[cfg(target_os = "windows")]
@@ -892,13 +971,62 @@ fn finish_active_session(app: &AppHandle, simulated: bool) -> Result<TimerSnapsh
     Ok(snapshot)
 }
 
-#[cfg(windows)]
-fn show_windows_notification(app: &AppHandle, title: &str, body: &str, mode: &str, seconds: u32, theme: &str) -> Result<(), String> {
+#[cfg(any(target_os = "macos", windows))]
+fn notification_channel(settings: &Settings) -> Option<&'static str> {
+    if !settings.notification_enabled {
+        None
+    } else if cfg!(target_os = "macos") && settings.notification_delivery == "system" {
+        Some("system")
+    } else {
+        Some("floating")
+    }
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn show_session_notification(
+    app: &AppHandle,
+    title: &str,
+    body: &str,
+    settings: &Settings,
+) -> Result<(), String> {
+    let Some(channel) = notification_channel(settings) else {
+        return Ok(());
+    };
+    #[cfg(target_os = "macos")]
+    if channel == "system" {
+        use tauri_plugin_notification::NotificationExt;
+        return app
+            .notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+            .map_err(|error| error.to_string());
+    }
+    #[cfg(windows)]
+    let _ = channel;
+    show_floating_notification(app, title, body, settings)
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn show_floating_notification(
+    app: &AppHandle,
+    title: &str,
+    body: &str,
+    settings: &Settings,
+) -> Result<(), String> {
     let Some(window) = app.get_webview_window("notification") else {
         use tauri_plugin_notification::NotificationExt;
-        return app.notification().builder().title(title).body(body).show().map_err(|error| error.to_string());
+        return app
+            .notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+            .map_err(|error| error.to_string());
     };
-    if let Some(monitor) = app.get_webview_window("main")
+    if let Some(monitor) = app
+        .get_webview_window("main")
         .and_then(|main| main.current_monitor().ok().flatten())
         .or_else(|| window.primary_monitor().ok().flatten())
     {
@@ -909,15 +1037,21 @@ fn show_windows_notification(app: &AppHandle, title: &str, body: &str, mode: &st
             let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
         }
     }
-    app.emit_to("notification", "notification-show", serde_json::json!({
-        "title": title, "body": body, "mode": mode, "seconds": seconds, "theme": theme,
-    })).map_err(|error| error.to_string())?;
+    app.emit_to(
+        "notification",
+        "notification-show",
+        serde_json::json!({
+            "title": title, "body": body, "mode": settings.notification_mode,
+            "seconds": settings.notification_seconds, "theme": settings.theme,
+        }),
+    )
+    .map_err(|error| error.to_string())?;
     window.show().map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 fn preview_notification(app: AppHandle) -> Result<(), String> {
-    #[cfg(windows)]
+    #[cfg(any(target_os = "macos", windows))]
     {
         let state = app.state::<AppState>();
         let inner = lock(&state)?;
@@ -927,22 +1061,30 @@ fn preview_notification(app: AppHandle) -> Result<(), String> {
         let (title, body) = if language == "vi" {
             ("Thông báo thử", "Thông báo hoàn thành phiên sẽ hiện ở đây.")
         } else {
-            ("Test notification", "Session completion alerts will appear here.")
+            (
+                "Test notification",
+                "Session completion alerts will appear here.",
+            )
         };
-        return show_windows_notification(&app, title, body, &settings.notification_mode, settings.notification_seconds, &settings.theme);
+        // A preview is intentional even when completion alerts are disabled.
+        let mut preview_settings = settings;
+        preview_settings.notification_enabled = true;
+        return show_session_notification(&app, title, body, &preview_settings);
     }
-    #[cfg(not(windows))]
-    let _ = app;
-    Ok(())
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = app;
+        Ok(())
+    }
 }
 
 #[tauri::command]
 fn dismiss_notification(app: AppHandle) -> Result<(), String> {
-    #[cfg(windows)]
+    #[cfg(any(target_os = "macos", windows))]
     if let Some(window) = app.get_webview_window("notification") {
         window.hide().map_err(|error| error.to_string())?;
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     let _ = app;
     Ok(())
 }
@@ -979,6 +1121,28 @@ fn show_window(app: &AppHandle) -> Result<(), String> {
     window.show().map_err(|error| error.to_string())?;
     window.unminimize().map_err(|error| error.to_string())?;
     window.set_focus().map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn configure_widget_effect(
+    widget: &tauri::WebviewWindow,
+    settings: &Settings,
+) -> Result<(), String> {
+    use tauri::window::{Effect, EffectsBuilder};
+
+    if settings.widget_preset == "liquidGlass" {
+        let effects = EffectsBuilder::new()
+            .effects([Effect::LiquidGlassClear, Effect::Popover])
+            .radius(15.0 * settings.widget_size_percent as f64 / 100.0)
+            .build();
+        widget
+            .set_effects(effects)
+            .map_err(|error| error.to_string())
+    } else {
+        widget
+            .set_effects(None::<tauri::utils::config::WindowEffectsConfig>)
+            .map_err(|error| error.to_string())
+    }
 }
 
 fn minimize_main(app: &AppHandle) -> Result<(), String> {
@@ -1053,6 +1217,18 @@ pub fn run() {
                 AppState::new(&dir.join("pomodoro-vibe.sqlite")).map_err(std::io::Error::other)?;
             app.manage(state);
 
+            let (widget_width, widget_height) = {
+                let state = app.state::<AppState>();
+                let inner = lock(&state).map_err(std::io::Error::other)?;
+                let scale = inner.settings.widget_size_percent as f64 / 100.0;
+                let (width, height) = if inner.settings.widget_layout == "line" {
+                    (440.0, 72.0)
+                } else {
+                    (286.0, 156.0)
+                };
+                ((width * scale).round(), (height * scale).round())
+            };
+
             let notification_app = app.handle().clone();
             app.notification().on_action(move |action| {
                 if action.action_id() == "tap" {
@@ -1060,7 +1236,7 @@ pub fn run() {
                 }
             })?;
 
-            #[cfg(windows)]
+            #[cfg(any(target_os = "macos", windows))]
             if let Err(error) = tauri::WebviewWindowBuilder::new(
                 app,
                 "notification",
@@ -1072,10 +1248,12 @@ pub fn run() {
             .always_on_top(true)
             .transparent(true)
             .decorations(false)
+            .shadow(false)
             .resizable(false)
             .skip_taskbar(true)
             .focused(false)
-            .build() {
+            .build()
+            {
                 eprintln!("Could not create notification window: {error}");
             }
 
@@ -1085,18 +1263,32 @@ pub fn run() {
                 tauri::WebviewUrl::App("index.html?widget=1".into()),
             )
             .title("My Neighbor Pomodoro")
-            .inner_size(286.0, 156.0)
+            .inner_size(widget_width, widget_height)
             .visible(false)
             .always_on_top(true)
             .transparent(true)
             .decorations(false)
+            .shadow(false)
             .resizable(false)
             .skip_taskbar(true)
             .focused(false)
             .build();
             match widget {
                 Ok(widget) => {
-                    if let (Ok(Some(monitor)), Ok(size)) = (widget.primary_monitor(), widget.outer_size()) {
+                    #[cfg(target_os = "macos")]
+                    {
+                        let state = app.state::<AppState>();
+                        let settings = lock(&state)
+                            .map_err(std::io::Error::other)?
+                            .settings
+                            .clone();
+                        if let Err(error) = configure_widget_effect(&widget, &settings) {
+                            eprintln!("Could not apply widget glass effect: {error}");
+                        }
+                    }
+                    if let (Ok(Some(monitor)), Ok(size)) =
+                        (widget.primary_monitor(), widget.outer_size())
+                    {
                         let area = monitor.work_area();
                         let x = area.position.x + area.size.width as i32 - size.width as i32 - 24;
                         let y = area.position.y + 56;
@@ -1106,7 +1298,8 @@ pub fn run() {
                 Err(error) => eprintln!("Could not create timer widget: {error}"),
             }
 
-            let show = MenuItem::with_id(app, "show", "Show My Neighbor Pomodoro", true, None::<&str>)?;
+            let show =
+                MenuItem::with_id(app, "show", "Show My Neighbor Pomodoro", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
             let icon = Image::from_bytes(include_bytes!("../icons/tray-idle.png"))?;
@@ -1201,7 +1394,23 @@ mod tests {
     fn old_settings_receive_new_defaults() {
         let mut value = serde_json::to_value(Settings::default()).unwrap();
         value.as_object_mut().unwrap().remove("testMode");
+        value.as_object_mut().unwrap().remove("notificationEnabled");
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("notificationDelivery");
         value.as_object_mut().unwrap().remove("minimizeBehavior");
+        for key in [
+            "widgetLayout",
+            "widgetPreset",
+            "widgetSizePercent",
+            "widgetBackgroundColor",
+            "widgetClockColor",
+            "widgetButtonColor",
+            "widgetDotColor",
+        ] {
+            value.as_object_mut().unwrap().remove(key);
+        }
         value.as_object_mut().unwrap().remove("timerStyle");
         value.as_object_mut().unwrap().remove("travelSizePercent");
         value.as_object_mut().unwrap().remove("travelClockPercent");
@@ -1213,7 +1422,16 @@ mod tests {
         value.as_object_mut().unwrap().remove("drumClockPercent");
         let settings: Settings = serde_json::from_value(value).unwrap();
         assert!(!settings.test_mode);
+        assert!(settings.notification_enabled);
+        assert_eq!(
+            settings.notification_delivery,
+            default_notification_delivery()
+        );
         assert_eq!(settings.minimize_behavior, "tray");
+        assert_eq!(settings.widget_layout, "block");
+        assert_eq!(settings.widget_preset, "solid");
+        assert_eq!(settings.widget_size_percent, 100);
+        assert!(settings.widget_background_color.is_empty());
         assert_eq!(settings.timer_style, "travel");
         assert_eq!(settings.travel_size_percent, 100);
         assert_eq!(settings.travel_clock_percent, 100);
@@ -1223,6 +1441,35 @@ mod tests {
         assert_eq!(settings.amply_clock_percent, 100);
         assert_eq!(settings.drum_size_percent, 100);
         assert_eq!(settings.drum_clock_percent, 100);
+    }
+
+    #[test]
+    fn widget_colors_accept_only_six_digit_hex_values() {
+        assert!(valid_widget_color(""));
+        assert!(valid_widget_color("#A1b2C3"));
+        assert!(!valid_widget_color("red"));
+        assert!(!valid_widget_color("#fff"));
+        assert!(!valid_widget_color("#123456; background: red"));
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn notification_settings_select_the_expected_channel() {
+        let mut settings = Settings::default();
+        settings.notification_enabled = false;
+        assert_eq!(notification_channel(&settings), None);
+        settings.notification_enabled = true;
+        settings.notification_delivery = "floating".into();
+        assert_eq!(notification_channel(&settings), Some("floating"));
+        settings.notification_delivery = "system".into();
+        assert_eq!(
+            notification_channel(&settings),
+            Some(if cfg!(target_os = "macos") {
+                "system"
+            } else {
+                "floating"
+            })
+        );
     }
 
     #[test]

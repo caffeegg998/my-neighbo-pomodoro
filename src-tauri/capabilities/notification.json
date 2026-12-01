@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "notification-window",
-  "description": "Windows session completion popup",
+  "description": "Desktop session completion popup",
   "windows": ["notification"],
   "permissions": ["core:default", "core:event:allow-listen"]
 }

@@ -33,6 +33,22 @@ describe('main workflow', () => {
     expect(screen.getByText('Minimize or close the window to keep the timer visible in a movable widget.')).toBeTruthy();
   });
 
+  it('saves the one-line Liquid Glass widget, its size, and component colors', async () => {
+    render(<App />);
+    await screen.findByText('Your focus space');
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.change(screen.getByRole('combobox', { name: /Layout/ }), { target: { value: 'line' } });
+    fireEvent.change(screen.getByRole('combobox', { name: /Visual style/ }), { target: { value: 'liquidGlass' } });
+    fireEvent.change(screen.getByRole('slider', { name: 'Widget size' }), { target: { value: '130' } });
+    fireEvent.change(screen.getByLabelText('Background'), { target: { value: '#123456' } });
+    expect(document.querySelector('.widget-preview-surface .widget-layout-line.widget-preset-liquidGlass')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
+    await waitFor(async () => {
+      const settings = (await api.bootstrap()).settings;
+      expect([settings.widgetLayout, settings.widgetPreset, settings.widgetSizePercent, settings.widgetBackgroundColor]).toEqual(['line', 'liquidGlass', 130, '#123456']);
+    });
+  });
+
   it('shows Travel by default and saves the classic timer style', async () => {
     render(<App />);
     await screen.findByText('Your focus space');

@@ -10,6 +10,7 @@ import { TravelScene } from './TravelScene';
 import { AmplyGuitar, AmplyScene } from './AmplyScene';
 import { DrumScene } from './DrumScene';
 import { UpdatePanel } from './UpdatePanel';
+import { WidgetPreview } from './WidgetPreview';
 import { effectiveLanguage, strings } from './i18n';
 import type { TranslationKey } from './i18n';
 import { dailyStats, dateKey, startOfWeek } from './stats';
@@ -105,11 +106,11 @@ function playGuitarSound(): void {
   } catch { /* Guitar audio is optional. */ }
 }
 
-async function requestMacNotification(): Promise<void> {
-  if (!api.isNative || !/Mac/i.test(navigator.userAgent)) return;
+async function requestMacNotification(settings: Settings, preview = false): Promise<boolean> {
+  if (!api.isNative || !/Mac/i.test(navigator.userAgent) || settings.notificationDelivery !== 'system' || (!settings.notificationEnabled && !preview)) return true;
   try {
-    if (!(await isPermissionGranted())) await requestPermission();
-  } catch { /* The timer still works without notifications. */ }
+    return await isPermissionGranted() || await requestPermission() === 'granted';
+  } catch { return false; }
 }
 
 function IconMark({ small = false }: { small?: boolean }) {
@@ -179,6 +180,7 @@ function App() {
     : phase === 'focus' ? ((timer.focusCycle + 1) % settings.longBreakEvery === 0 ? 'longBreak' : 'shortBreak') : 'focus';
   const shortcutPrefix = /Mac/i.test(navigator.userAgent) ? '⌘' : 'Ctrl+';
   const darkThemeActive = settings.theme === 'dark' || (settings.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const draftDarkThemeActive = draft.theme === 'dark' || (draft.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
 
   useEffect(() => {
     let alive = true;
@@ -294,7 +296,7 @@ function App() {
     if (timer.status === 'running') { void runTimerAction(api.pauseTimer); return; }
     if (timer.status === 'paused') { void runTimerAction(api.resumeTimer); return; }
     unlockAudio();
-    void requestMacNotification();
+    void requestMacNotification(settings);
     void runTimerAction(() => api.startTimer(phase, phase === 'focus' ? selectedTaskId : null));
   }
 
@@ -508,10 +510,40 @@ function App() {
             </div>
           </section>
           <section className="panel settings-panel"><div className="settings-header"><span className="settings-icon"><Moon size={21} /></span><div><h2>{t.appearance}</h2><p>{t.localOnly}</p></div></div><div className="settings-rows"><label className="setting-row"><span>{t.language}</span><select value={draft.language} onChange={(event) => setDraft((old) => ({ ...old, language: event.target.value as Settings['language'] }))}><option value="">{t.followSystem}</option><option value="en">{t.english}</option><option value="vi">{t.vietnamese}</option></select></label><label className="setting-row"><span>{t.theme}</span><select value={draft.theme} onChange={(event) => setDraft((old) => ({ ...old, theme: event.target.value as Settings['theme'] }))}><option value="system">{t.followSystem}</option><option value="light">{t.light}</option><option value="dark">{t.dark}</option></select></label><label className="setting-row"><span>{t.sound}</span><input className="toggle" type="checkbox" checked={draft.soundEnabled} onChange={(event) => setDraft((old) => ({ ...old, soundEnabled: event.target.checked }))} /></label><label className="setting-row"><span>{t.minimizeBehavior}<small>{t.minimizeBehaviorHint}</small></span><select value={draft.minimizeBehavior} onChange={(event) => setDraft((old) => ({ ...old, minimizeBehavior: event.target.value as Settings['minimizeBehavior'] }))}><option value="tray">{t.minimizeToTray}</option><option value="widget">{t.minimizeToWidget}</option></select></label></div></section>
-          {api.isNative && /Win/i.test(navigator.userAgent) && <section className="panel settings-panel"><div className="settings-header"><span className="settings-icon"><Bell size={21} /></span><div><h2>{t.windowsNotifications}</h2><p>{t.windowsNotificationsHint}</p></div></div><div className="settings-rows">
-            <label className="setting-row"><span>{t.notificationDismiss}</span><select value={draft.notificationMode} onChange={(event) => setDraft((old) => ({ ...old, notificationMode: event.target.value as Settings['notificationMode'] }))}><option value="timed">{t.notificationTimed}</option><option value="manual">{t.notificationManual}</option></select></label>
-            {draft.notificationMode === 'timed' && <label className="setting-row"><span>{t.notificationSeconds}</span><span className="number-input"><input type="number" min="1" max="3600" value={draft.notificationSeconds} onChange={(event) => setDraft((old) => ({ ...old, notificationSeconds: Number(event.target.value) }))} required /><span>{t.seconds}</span></span></label>}
-            <div className="notification-preview-row"><small>{t.previewSavedHint}</small><button className="control-button notification-preview-button" type="button" onClick={() => void api.previewNotification().catch((error) => setToast(String(error) || t.error))}><Bell size={16} />{t.previewNotification}</button></div>
+          <section className="panel settings-panel widget-settings-panel">
+            <div className="settings-header"><span className="settings-icon"><Clock size={21} /></span><div><h2>{t.widgetAppearance}</h2><p>{t.widgetAppearanceHint}</p></div></div>
+            <div className="widget-settings-content">
+              <WidgetPreview settings={draft} language={language} dark={draftDarkThemeActive} />
+              <div className="settings-rows">
+                <label className="setting-row"><span>{t.widgetLayout}<small>{draft.widgetLayout === 'line' ? t.widgetLineHint : t.minimizeToWidget}</small></span><select value={draft.widgetLayout} onChange={(event) => setDraft((old) => ({ ...old, widgetLayout: event.target.value as Settings['widgetLayout'] }))}><option value="block">{t.widgetBlock}</option><option value="line">{t.widgetLine}</option></select></label>
+                <label className="setting-row"><span>{t.widgetPreset}</span><select value={draft.widgetPreset} onChange={(event) => setDraft((old) => ({ ...old, widgetPreset: event.target.value as Settings['widgetPreset'] }))}><option value="solid">{t.widgetSolid}</option><option value="liquidGlass">{t.widgetLiquidGlass}</option></select></label>
+              </div>
+              <div className="timer-size-field widget-size-field"><div className="timer-size-heading"><label htmlFor="widget-size">{t.widgetSize}</label><output htmlFor="widget-size">{draft.widgetSizePercent}%</output></div>
+                <input id="widget-size" type="range" min="70" max="160" step="10" value={draft.widgetSizePercent} onChange={(event) => setDraft((old) => ({ ...old, widgetSizePercent: Number(event.target.value) }))} />
+                <div className="timer-size-scale"><span>70% · {t.smaller}</span><span>160% · {t.larger}</span></div></div>
+              <h3 className="widget-colors-heading">{t.widgetColors}</h3>
+              <div className="widget-color-grid">
+                {([
+                  ['widgetBackgroundColor', 'widgetBackgroundColor', draftDarkThemeActive ? '#262d29' : '#fffefa'],
+                  ['widgetClockColor', 'widgetClockColor', draftDarkThemeActive ? '#eff0e9' : '#28302c'],
+                  ['widgetButtonColor', 'widgetButtonColor', draftDarkThemeActive ? '#a8bea1' : '#738b70'],
+                  ['widgetDotColor', 'widgetDotColor', draftDarkThemeActive ? '#a8bea1' : '#738b70'],
+                ] as const).map(([field, label, fallback]) => <div className="widget-color-field" key={field}>
+                  <label htmlFor={field}>{t[label]}</label>
+                  <div className="widget-color-input"><input id={field} type="color" value={draft[field] || fallback} onChange={(event) => setDraft((old) => ({ ...old, [field]: event.target.value }))} /><span>{draft[field] || t.widgetAutoColor}</span><button type="button" title={`${t.reset} ${t[label]}`} aria-label={`${t.reset} ${t[label]}`} disabled={!draft[field]} onClick={() => setDraft((old) => ({ ...old, [field]: '' }))}><ArrowCounterClockwise size={14} /></button></div>
+                </div>)}
+              </div>
+            </div>
+          </section>
+          {api.isNative && /Mac|Win/i.test(navigator.userAgent) && <section className="panel settings-panel"><div className="settings-header"><span className="settings-icon"><Bell size={21} /></span><div><h2>{t.desktopNotifications}</h2><p>{t.desktopNotificationsHint}</p></div></div><div className="settings-rows">
+            <label className="setting-row"><span>{t.notificationEnabled}</span><input className="toggle" type="checkbox" checked={draft.notificationEnabled} onChange={(event) => setDraft((old) => ({ ...old, notificationEnabled: event.target.checked }))} /></label>
+            {/Mac/i.test(navigator.userAgent) && <label className="setting-row"><span>{t.notificationDelivery}</span><select value={draft.notificationDelivery} disabled={!draft.notificationEnabled} onChange={(event) => setDraft((old) => ({ ...old, notificationDelivery: event.target.value as Settings['notificationDelivery'] }))}><option value="system">{t.notificationSystem}</option><option value="floating">{t.notificationFloating}</option></select></label>}
+            {draft.notificationEnabled && /Mac/i.test(navigator.userAgent) && draft.notificationDelivery === 'system' && <p className="notification-system-hint">{t.notificationSystemHint}</p>}
+            {draft.notificationEnabled && (!/Mac/i.test(navigator.userAgent) || draft.notificationDelivery === 'floating') && <>
+              <label className="setting-row"><span>{t.notificationDismiss}</span><select value={draft.notificationMode} onChange={(event) => setDraft((old) => ({ ...old, notificationMode: event.target.value as Settings['notificationMode'] }))}><option value="timed">{t.notificationTimed}</option><option value="manual">{t.notificationManual}</option></select></label>
+              {draft.notificationMode === 'timed' && <label className="setting-row"><span>{t.notificationSeconds}</span><span className="number-input"><input type="number" min="1" max="3600" value={draft.notificationSeconds} onChange={(event) => setDraft((old) => ({ ...old, notificationSeconds: Number(event.target.value) }))} required /><span>{t.seconds}</span></span></label>}
+            </>}
+            <div className="notification-preview-row"><small>{t.previewSavedHint}</small><button className="control-button notification-preview-button" type="button" onClick={() => { void (async () => { try { if (!(await requestMacNotification(settings, true))) { setToast(t.notificationPermissionDenied); return; } await api.previewNotification(); } catch (error) { setToast(String(error) || t.error); } })(); }}><Bell size={16} />{t.previewNotification}</button></div>
           </div></section>}
           <UpdatePanel language={language} native={api.isNative} timerActive={timer.status === 'running' || timer.status === 'paused'} />
           <button className="primary-button save-preferences" type="submit"><Check size={18} />{t.saveSettings}</button></form>
