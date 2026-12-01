@@ -22,6 +22,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('main workflow', () => {
+  it('saves the floating widget as the minimize behavior', async () => {
+    render(<App />);
+    await screen.findByText('Your focus space');
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.change(screen.getByRole('combobox', { name: /When minimized/ }), { target: { value: 'widget' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
+    await waitFor(async () => expect((await api.bootstrap()).settings.minimizeBehavior).toBe('widget'));
+    fireEvent.click(screen.getByRole('button', { name: 'Focus' }));
+    expect(screen.getByText('Minimize or close the window to keep the timer visible in a movable widget.')).toBeTruthy();
+  });
+
   it('shows Travel by default and saves the classic timer style', async () => {
     render(<App />);
     await screen.findByText('Your focus space');

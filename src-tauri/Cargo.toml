@@ -1,6 +1,6 @@
 [package]
 name = "pomodoro-vibe"
-version = "0.2.2"
+version = "0.2.3"
 description = "A calm desktop Pomodoro app"
 authors = ["My Neighbor Pomodoro"]
 edition = "2021"
@@ -13,7 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
 tauri-plugin-notification = "2"
 tauri-plugin-process = "2.4.0"
 tauri-plugin-updater = "2.14.1"

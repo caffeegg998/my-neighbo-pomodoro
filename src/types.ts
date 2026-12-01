@@ -30,6 +30,7 @@ export interface Settings {
   soundEnabled: boolean;
   notificationMode: 'timed' | 'manual';
   notificationSeconds: number;
+  minimizeBehavior: 'tray' | 'widget';
   testMode: boolean;
   timerStyle: TimerStyle;
   travelSizePercent: number;
@@ -69,6 +70,7 @@ export const defaultSettings: Settings = {
   soundEnabled: true,
   notificationMode: 'timed',
   notificationSeconds: 10,
+  minimizeBehavior: 'tray',
   testMode: false,
   timerStyle: 'travel',
   travelSizePercent: 100,

@@ -28,6 +28,8 @@ struct Settings {
     notification_mode: String,
     #[serde(default = "default_notification_seconds")]
     notification_seconds: u32,
+    #[serde(default = "default_minimize_behavior")]
+    minimize_behavior: String,
     #[serde(default)]
     test_mode: bool,
     #[serde(default = "default_timer_style")]
@@ -64,6 +66,10 @@ fn default_notification_seconds() -> u32 {
     10
 }
 
+fn default_minimize_behavior() -> String {
+    "tray".into()
+}
+
 fn default_timer_size_percent() -> u32 {
     100
 }
@@ -91,6 +97,7 @@ impl Default for Settings {
             sound_enabled: true,
             notification_mode: default_notification_mode(),
             notification_seconds: default_notification_seconds(),
+            minimize_behavior: default_minimize_behavior(),
             test_mode: false,
             timer_style: default_timer_style(),
             travel_size_percent: default_timer_size_percent(),
@@ -168,6 +175,13 @@ impl TimerSnapshot {
 struct Bootstrap {
     tasks: Vec<Task>,
     sessions: Vec<Session>,
+    settings: Settings,
+    timer: TimerSnapshot,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WidgetState {
     settings: Settings,
     timer: TimerSnapshot,
 }
@@ -431,6 +445,15 @@ fn bootstrap(state: State<'_, AppState>, system_language: String) -> Result<Boot
 }
 
 #[tauri::command]
+fn widget_state(state: State<'_, AppState>) -> Result<WidgetState, String> {
+    let inner = lock(&state)?;
+    Ok(WidgetState {
+        settings: inner.settings.clone(),
+        timer: inner.timer.display(),
+    })
+}
+
+#[tauri::command]
 fn create_task(state: State<'_, AppState>, title: String) -> Result<Task, String> {
     let title = title.trim();
     if title.is_empty() || title.chars().count() > 160 {
@@ -509,7 +532,11 @@ fn delete_task(state: State<'_, AppState>, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
+fn save_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    settings: Settings,
+) -> Result<Settings, String> {
     if !(1..=180).contains(&settings.focus_minutes)
         || !(1..=60).contains(&settings.short_break_minutes)
         || !(1..=180).contains(&settings.long_break_minutes)
@@ -518,6 +545,7 @@ fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Setti
         || !matches!(settings.theme.as_str(), "system" | "light" | "dark")
         || !matches!(settings.notification_mode.as_str(), "timed" | "manual")
         || !(1..=3600).contains(&settings.notification_seconds)
+        || !matches!(settings.minimize_behavior.as_str(), "tray" | "widget")
         || !matches!(
             settings.timer_style.as_str(),
             "travel" | "classic" | "amply" | "drum"
@@ -549,6 +577,10 @@ fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Setti
         inner.timer.remaining_seconds = duration;
     }
     inner.settings = settings.clone();
+    let timer = inner.timer.clone();
+    drop(inner);
+    let _ = app.emit("settings-state", &settings);
+    emit_timer(&app, &timer);
     Ok(settings)
 }
 
@@ -915,6 +947,12 @@ fn dismiss_notification(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn open_from_notification(app: AppHandle) -> Result<(), String> {
+    dismiss_notification(app.clone())?;
+    show_window(&app)
+}
+
 fn check_timer(app: &AppHandle) {
     let _ = finish_active_session(app, false);
 }
@@ -931,12 +969,50 @@ extern "system" {
     fn message_beep(sound_type: u32) -> i32;
 }
 
-fn show_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
+fn show_window(app: &AppHandle) -> Result<(), String> {
+    if let Some(widget) = app.get_webview_window("widget") {
+        let _ = widget.hide();
     }
+    let window = app
+        .get_webview_window("main")
+        .ok_or("Main window not found")?;
+    window.show().map_err(|error| error.to_string())?;
+    window.unminimize().map_err(|error| error.to_string())?;
+    window.set_focus().map_err(|error| error.to_string())
+}
+
+fn minimize_main(app: &AppHandle) -> Result<(), String> {
+    let mode = {
+        let state = app.state::<AppState>();
+        let behavior = lock(&state)?.settings.minimize_behavior.clone();
+        behavior
+    };
+    let main = app
+        .get_webview_window("main")
+        .ok_or("Main window not found")?;
+    main.hide().map_err(|error| error.to_string())?;
+    if let Some(widget) = app.get_webview_window("widget") {
+        if mode == "widget" {
+            widget.show().map_err(|error| error.to_string())?;
+            let _ = widget.set_focus();
+        } else {
+            let _ = widget.hide();
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn show_main_window(app: AppHandle) -> Result<(), String> {
+    show_window(&app)
+}
+
+#[tauri::command]
+fn hide_widget(app: AppHandle) -> Result<(), String> {
+    let widget = app
+        .get_webview_window("widget")
+        .ok_or("Widget window not found")?;
+    widget.hide().map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -969,11 +1045,20 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            use tauri_plugin_notification::NotificationExt;
+
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let state =
                 AppState::new(&dir.join("pomodoro-vibe.sqlite")).map_err(std::io::Error::other)?;
             app.manage(state);
+
+            let notification_app = app.handle().clone();
+            app.notification().on_action(move |action| {
+                if action.action_id() == "tap" {
+                    let _ = show_window(&notification_app);
+                }
+            })?;
 
             #[cfg(windows)]
             if let Err(error) = tauri::WebviewWindowBuilder::new(
@@ -994,6 +1079,33 @@ pub fn run() {
                 eprintln!("Could not create notification window: {error}");
             }
 
+            let widget = tauri::WebviewWindowBuilder::new(
+                app,
+                "widget",
+                tauri::WebviewUrl::App("index.html?widget=1".into()),
+            )
+            .title("My Neighbor Pomodoro")
+            .inner_size(286.0, 156.0)
+            .visible(false)
+            .always_on_top(true)
+            .transparent(true)
+            .decorations(false)
+            .resizable(false)
+            .skip_taskbar(true)
+            .focused(false)
+            .build();
+            match widget {
+                Ok(widget) => {
+                    if let (Ok(Some(monitor)), Ok(size)) = (widget.primary_monitor(), widget.outer_size()) {
+                        let area = monitor.work_area();
+                        let x = area.position.x + area.size.width as i32 - size.width as i32 - 24;
+                        let y = area.position.y + 56;
+                        let _ = widget.set_position(tauri::PhysicalPosition::new(x, y));
+                    }
+                }
+                Err(error) => eprintln!("Could not create timer widget: {error}"),
+            }
+
             let show = MenuItem::with_id(app, "show", "Show My Neighbor Pomodoro", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
@@ -1004,7 +1116,9 @@ pub fn run() {
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => show_window(app),
+                    "show" => {
+                        let _ = show_window(app);
+                    }
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -1015,31 +1129,56 @@ pub fn run() {
                         ..
                     } = event
                     {
-                        show_window(tray.app_handle());
+                        let _ = show_window(tray.app_handle());
                     }
                 })
                 .build(app)?;
 
             let handle = app.handle().clone();
-            thread::spawn(move || loop {
-                thread::sleep(Duration::from_millis(300));
-                check_timer(&handle);
+            thread::spawn(move || {
+                let mut was_minimized = false;
+                loop {
+                    thread::sleep(Duration::from_millis(300));
+                    check_timer(&handle);
+                    // WindowEvent has no cross-platform minimized variant.
+                    let minimized = handle
+                        .get_webview_window("main")
+                        .and_then(|main| main.is_minimized().ok())
+                        .unwrap_or(false);
+                    if minimized && !was_minimized {
+                        let _ = minimize_main(&handle);
+                    }
+                    was_minimized = minimized;
+                }
             });
             Ok(())
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.hide();
+                if window.label() == "main" {
+                    let _ = minimize_main(window.app_handle());
+                } else {
+                    let _ = window.hide();
+                }
+            }
+            if window.label() == "main" && matches!(event, WindowEvent::Focused(true)) {
+                if let Some(widget) = window.app_handle().get_webview_window("widget") {
+                    let _ = widget.hide();
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
             bootstrap,
+            widget_state,
             create_task,
             update_task,
             delete_task,
             save_settings,
             dismiss_notification,
+            open_from_notification,
+            show_main_window,
+            hide_widget,
             preview_notification,
             start_timer,
             pause_timer,
@@ -1062,6 +1201,7 @@ mod tests {
     fn old_settings_receive_new_defaults() {
         let mut value = serde_json::to_value(Settings::default()).unwrap();
         value.as_object_mut().unwrap().remove("testMode");
+        value.as_object_mut().unwrap().remove("minimizeBehavior");
         value.as_object_mut().unwrap().remove("timerStyle");
         value.as_object_mut().unwrap().remove("travelSizePercent");
         value.as_object_mut().unwrap().remove("travelClockPercent");
@@ -1073,6 +1213,7 @@ mod tests {
         value.as_object_mut().unwrap().remove("drumClockPercent");
         let settings: Settings = serde_json::from_value(value).unwrap();
         assert!(!settings.test_mode);
+        assert_eq!(settings.minimize_behavior, "tray");
         assert_eq!(settings.timer_style, "travel");
         assert_eq!(settings.travel_size_percent, 100);
         assert_eq!(settings.travel_clock_percent, 100);

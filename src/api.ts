@@ -22,6 +22,7 @@ function readMock(): MockState {
     state.settings.testMode ??= false;
     state.settings.notificationMode ??= defaultSettings.notificationMode;
     state.settings.notificationSeconds ??= defaultSettings.notificationSeconds;
+    state.settings.minimizeBehavior ??= defaultSettings.minimizeBehavior;
     if (!['travel', 'classic', 'amply', 'drum'].includes(state.settings.timerStyle)) state.settings.timerStyle = 'travel';
     const legacySize = (state.settings as Settings & { timerSizePercent?: number }).timerSizePercent;
     state.settings.travelSizePercent ??= legacySize ?? defaultSettings.travelSizePercent;
@@ -197,6 +198,7 @@ export const api = {
       state.timer.remainingSeconds = state.timer.durationSeconds;
     }
     writeMock(state);
+    mockEvent('settings-state', settings);
     return Promise.resolve(settings);
   },
   startTimer: (kind: Phase, taskId: string | null): Promise<TimerSnapshot> => native

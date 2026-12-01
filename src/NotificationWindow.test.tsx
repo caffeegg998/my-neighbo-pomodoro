@@ -38,4 +38,11 @@ it('keeps a manual alert visible until its close button is pressed', () => {
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Close notification' }));
   expect(invoke).toHaveBeenCalledWith('dismiss_notification');
+  expect(invoke).not.toHaveBeenCalledWith('open_from_notification');
+});
+
+it('opens the app when the notification is clicked', () => {
+  render(<NotificationWindow />);
+  fireEvent.click(screen.getByRole('button', { name: 'Open My Neighbor Pomodoro' }));
+  expect(invoke).toHaveBeenCalledWith('open_from_notification');
 });

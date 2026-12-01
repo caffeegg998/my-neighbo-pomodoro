@@ -38,7 +38,9 @@ Tagged releases also include signed update bundles and `latest.json` for the in-
 Desktop icons use `src-tauri/icons/icon.svg` for Windows and PNG sizes; the smaller macOS Dock icon comes from `src-tauri/icons/icon-dock.svg` and is bundled as `icon-dock.icns`.
 
 The app defaults to 25-minute focus, 5-minute short break and 15-minute long break after four completed focus sessions. After each session, the next phase waits for a manual start. macOS can show a native notification once permission is granted. On Windows, completion shows a desktop alert, plays a sound when enabled, and changes the tray icon.
-On Windows, completing a session also opens a small desktop alert even when the main window is minimized or hidden. Settings → Windows notifications lets you choose a display time of 1–3600 seconds or keep the alert visible until you dismiss it. This app window provides the chosen duration independently of Windows toast timeout rules.
+On Windows, completing a session also opens a small desktop alert even when the main window is minimized or hidden. Settings → Windows notifications lets you choose a display time of 1–3600 seconds or keep the alert visible until you dismiss it. This app window provides the chosen duration independently of Windows toast timeout rules. Click a completion notification on either platform to reopen the main window; on Windows, the close button only dismisses the alert.
+
+Settings → Appearance & language → When minimized chooses between hiding the main window in the tray and showing a floating timer widget. The widget shows the countdown and focus-session dots; drag it to move it, use its open button to return to the app, or hide it to leave the timer running in the tray. Its position is remembered on visible monitors.
 
 Settings includes a Test mode that saves as soon as its switch is changed. When enabled, a **Next session** button appears on the Focus screen and footer bar. It finishes an active or paused session immediately and follows the normal phase sequence. Simulated focus sessions count in statistics for the full configured duration, including sessions completed with Test mode before this update.
 

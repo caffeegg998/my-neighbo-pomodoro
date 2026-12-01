@@ -33,8 +33,10 @@ export function NotificationWindow() {
   }, []);
 
   return <div className="desktop-notification" role="alert">
-    <span className="desktop-notification-icon"><Bell size={22} weight="fill" /></span>
-    <div className="desktop-notification-copy"><strong>{notice?.title ?? 'My Neighbor Pomodoro'}</strong><span>{notice?.body ?? ''}</span></div>
+    <button type="button" className="desktop-notification-open" onClick={() => { window.clearTimeout(timeout.current); void invoke('open_from_notification'); }} aria-label="Open My Neighbor Pomodoro">
+      <span className="desktop-notification-icon"><Bell size={22} weight="fill" /></span>
+      <span className="desktop-notification-copy"><strong>{notice?.title ?? 'My Neighbor Pomodoro'}</strong><span>{notice?.body ?? ''}</span></span>
+    </button>
     <button type="button" className="desktop-notification-close" onClick={() => { window.clearTimeout(timeout.current); void invoke('dismiss_notification'); }} aria-label="Close notification"><X size={18} /></button>
   </div>;
 }

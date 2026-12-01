@@ -1,0 +1,21 @@
+html:has(body.widget-window-body), body.widget-window-body { background: transparent; overflow: hidden; }
+.widget-window-body #root { height: 100%; }
+.widget-card { display: flex; flex-direction: column; height: calc(100% - 12px); margin: 6px; padding: 13px 16px 12px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel); color: var(--text); box-shadow: 0 12px 30px rgba(20, 30, 23, .2); user-select: none; cursor: grab; }
+.widget-card:active { cursor: grabbing; }
+.widget-header, .widget-actions, .widget-phase, .widget-time-row, .widget-footer, .widget-dots { display: flex; align-items: center; }
+.widget-header, .widget-footer { justify-content: space-between; }
+.widget-phase { gap: 6px; color: var(--green); font-size: 11px; font-weight: 800; }
+.widget-actions { gap: 3px; }
+.widget-actions button { display: grid; place-items: center; width: 25px; height: 25px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.widget-actions button:hover { background: var(--panel-soft); color: var(--text); }
+.widget-time-row { justify-content: space-between; gap: 8px; flex: 1; }
+.widget-time { font-size: 45px; font-weight: 700; letter-spacing: -.055em; line-height: 1; font-variant-numeric: tabular-nums; }
+.widget-status { max-width: 82px; color: var(--muted); font-size: 10px; line-height: 1.3; text-align: right; }
+.widget-progress { height: 3px; border-radius: 3px; background: var(--green-soft); overflow: hidden; }
+.widget-progress span { display: block; height: 100%; border-radius: inherit; background: var(--green); transition: width .4s linear; }
+.widget-footer { padding-top: 10px; }
+.widget-dots { gap: 6px; }
+.widget-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.widget-dot.completed { background: var(--green); }
+.widget-dot.active { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-light); }
+.widget-cycle { color: var(--muted); font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
