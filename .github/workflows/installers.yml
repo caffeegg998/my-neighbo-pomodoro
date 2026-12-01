@@ -38,7 +38,15 @@ jobs:
             echo 'Set the TAURI_SIGNING_PRIVATE_KEY repository secret before publishing a release.' >&2
             exit 1
           fi
-          npm run tauri -- build --bundles dmg --config src-tauri/tauri.updater.conf.json
+          npm run tauri -- build --bundles app,dmg --config src-tauri/tauri.updater.conf.json
+      - name: Verify macOS updater files
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          updates=(src-tauri/target/release/bundle/macos/*.app.tar.gz)
+          if [ "${#updates[@]}" -ne 1 ] || [ ! -s "${updates[0]}.sig" ]; then
+            echo 'Expected one signed macOS updater archive.' >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: Pomodoro-Vibe-macOS-arm64
